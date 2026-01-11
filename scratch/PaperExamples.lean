@@ -385,18 +385,22 @@ def Program.Complete (p : Program ι ε ω) : Prop :=
     !(p.constrain.denote (oes ++ is)).isPoison
 
 def Program.Sound (p : Program ι ε ω) : Prop :=
-  ∀ (is : HVector toType ι) (es : HVector toType ε) (os : HVector toType ω),
-    !(p.constrain.denote (.ofHVector <| (os ++ es) ++ is)).isPoison
-    → ∃ (es' : HVector toType ε),
-        let oes : HVector _ _ := p.compute.denote (.ofHVector is)
+  ∀ (is : Valuation ⟨ι⟩) (es : Valuation ⟨ε⟩) (os : Valuation ⟨ω⟩),
+    !(p.constrain.denote ((os ++ es) ++ is)).isPoison
+    → ∃ (es' : Valuation ⟨ε⟩),
+        let oes : HVector _ _ := p.compute.denote is
+        let oes := Valuation.ofHVector oes
         oes = os ++ es'
 
 attribute [simp_denote]
   Valuation.ofHVector_cons Valuation.ofHVector_nil
   decide_true decide_false decide_eq_true_iff
-  Bool.not_true Bool.not_false Bool.not_not
+  Bool.not_true Bool.not_false Bool.not_not Bool.not_or
   Bool.true_or Bool.or_true Bool.false_or Bool.or_false
   Bool.true_and Bool.and_true Bool.false_and Bool.and_false
+  Bool.and_eq_true
+  and_imp forall_eq exists_eq'
+  exists_and_left
 
 @[simp_denote, simp]
 theorem PoisonOr.isPoison_pure (x : α) :
@@ -421,19 +425,69 @@ info: 'ToyNoRegion.complete_isZero' depends on axioms: [propext,
 -/
 #guard_msgs in #print axioms complete_isZero
 
+@[simp, simp_denote] -- TODO: upstream into LeanMLIR
+theorem Ctxt.Valuation.cons_inj {Ty} [TyDenote Ty] {Γ : Ctxt Ty} {t : Ty}
+    (V W : Valuation Γ) (x y : no_index ⟦t⟧) :
+    (@Eq (no_index _) (x ::ᵥ V) (y ::ᵥ W)) ↔ x = y ∧ V = W := by
+  apply Iff.intro (mpr := by rintro ⟨rfl, rfl⟩; rfl)
+  intro h
+  replace h : ∀ {t} (v : Ctxt.Var _ t), (x::ᵥV) v = (y::ᵥW) v := by
+    simp [h]
+  apply And.intro
+  · simpa using h <| Var.last _ _
+  · funext _ v
+    simpa using h <| v.toCons
 
--- theorem sound_isZero : isZero.Sound := by
---   unfold isZero Program.Sound
---   simp_peephole
---   -- intro (i : ZMod _)
---   simp
---   repeat rw [Valuation.append_cons]
---   simp_peephole
---   have : Fact BabyBear.Prime := by
---     native_decide
---   by_cases hi : i = 0
---   · grind
---   · grind
+
+namespace MWE
+
+inductive Ty
+  | felt
+
+def BabyBear := 2^31 - 2^27 + 1
+
+instance : TyDenote Ty where toType
+  | .felt => ZMod BabyBear
+
+example (i : ZMod BabyBear) :
+    ∀ (os : Valuation ⟨[Ty.felt]⟩), ∃ (es' : Valuation ⟨[Ty.felt]⟩),
+      (.cons (-i * i⁻¹ + ↑1 : ZMod _) <| .cons (i⁻¹ : ZMod _) Valuation.nil
+        : Valuation _)
+      = (os ++ es') := by
+  -- simp only [SSA.elimValuation]
+  -- ^^ uncomment the above to trigger a `(kernel) application type mismatch` error
+  sorry
+
+end MWE
+
+/-
+TODO: for some reason, the following generates a `(kernel) application type mismatch error`.
+The error comes from `simp`, which usually indicates a simproc generating a malformed
+proof. Indeed, the culprit seems to be `SSA.elimValuation`
+-/
+theorem sound_isZero : isZero.Sound := by
+  unfold isZero Program.Sound
+  simp only [simp_denote, -SSA.elimValuation]
+  intro is es os h₁ h₂
+  clear h₁ h₂
+  revert os
+  generalize is (Var.last (⟨[]⟩) Ty.felt) = i;
+  clear is es
+  -- suffices
+  --   ∀ (os : Valuation ⟨[Ty.felt]⟩),
+  --     (os ++ es ++ is) (Var.last (↑(Ty.felt :: [].append [Ty.felt])) Ty.felt) =
+  --         (0 : ZMod BabyBear)
+  -- by sorry
+  simp only [SSA.elimValuation]
+  -- ^^ Uncommenting this gives the `application type mismatch` error
+  -- simp_peephole
+  stop
+  have : Fact BabyBear.Prime := by
+    -- native_decide
+    sorry
+  intro i i_inv
+  by_cases hi : i = 0
+  <;> grind
 
 
 
